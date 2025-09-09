@@ -1,0 +1,36 @@
+name: Windows VPS
+
+on:
+  workflow_dispatch:
+    inputs:
+      password:
+        description: "Mật khẩu VNC"
+        required: true
+        default: "ducknovis"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Cài TightVNC
+        run: |
+          Invoke-WebRequest https://archive.org/download/tightvnc-2.8.81-gpl-setup-32bit-x64/TightVNC-2.8.81-GPL-Setup-32bit-x64.msi -OutFile tvnc.msi
+          Start-Process msiexec.exe -Wait -ArgumentList '/i tvnc.msi /quiet /norestart'
+          mkdir $env:USERPROFILE\.vnc
+          $pass = "${{ github.event.inputs.password }}"
+          $bytes = [System.Text.Encoding]::ASCII.GetBytes($pass)
+          Set-Content -Path "$env:USERPROFILE\.vnc\passwd" -Value $bytes -Encoding Byte
+
+      - name: Cài noVNC + Cloudflared
+        run: |
+          Invoke-WebRequest https://github.com/novnc/noVNC/archive/refs/heads/master.zip -OutFile novnc.zip
+          Expand-Archive novnc.zip -DestinationPath .
+          Invoke-WebRequest https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe -OutFile cloudflared.exe
+
+      - name: Khởi chạy VNC + Cloudflared
+        run: |
+          Start-Process -NoNewWindow -FilePath "tightvncserver" -ArgumentList ":1"
+          Start-Process -NoNewWindow -FilePath "websockify" -ArgumentList "5901 localhost:5901"
+          ./cloudflared.exe tunnel --url http://localhost:5901 --no-autoupdate > log.txt 2>&1 &
+          Start-Sleep -s 20
+          Get-Content log.txt | Select-String "trycloudflare.com"
